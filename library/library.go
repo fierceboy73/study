@@ -2,6 +2,7 @@ package library
 
 import (
 	"errors"
+	"sync"
 	"time"
 )
 
@@ -26,6 +27,7 @@ func NewBook(title string, author string, pages int) *book {
 }
 
 type library struct {
+	mtx   sync.RWMutex
 	books map[string]book
 }
 
@@ -35,17 +37,22 @@ func NewLibrary() *library {
 	}
 }
 
-func (l *library) AddBook(book book) error {
-	if _, ok := l.books[book.Title]; ok {
+func (l *library) AddBook(b book) error {
+	l.mtx.Lock()
+	defer l.mtx.Unlock()
+
+	if _, ok := l.books[b.Title]; ok {
 		return errors.New("book already exists")
 	}
 
-	l.books[book.Title] = book
+	l.books[b.Title] = b
 	return nil
 
 }
 
 func (l *library) GetBook(title string) (book, error) {
+	l.mtx.RLock()
+	defer l.mtx.RUnlock()
 	foundBook, ok := l.books[title]
 	if !ok {
 		return book{}, errors.New("book not found")
@@ -54,16 +61,35 @@ func (l *library) GetBook(title string) (book, error) {
 
 }
 
+func (l *library) GetAllBooks() map[string]book {
+	l.mtx.Lock()
+	defer l.mtx.Unlock()
+
+	return l.books
+
+}
+
 func (l *library) MarkRead(title string) error {
+	l.mtx.Lock()
+	defer l.mtx.Unlock()
+
 	book, ok := l.books[title]
 	if !ok {
 		return errors.New("book not found")
 	}
+
 	book.IsRead = true
+	now := time.Now()
+	book.ReadAt = &now
+
+	l.books[title] = book
+
 	return nil
 }
 
 func (l *library) DeleteBook(title string) error {
+	l.mtx.Lock()
+	defer l.mtx.Unlock()
 	_, ok := l.books[title]
 	if !ok {
 		return errors.New("task not found")

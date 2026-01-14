@@ -120,6 +120,19 @@ response body: error JSON + time
 func (h *HTTPHandlers) GetBook(w http.ResponseWriter, r *http.Request) {
 	title, _ := mux.Vars(r)["title"]
 
+	if title == "" {
+		allBooks := h.library.GetAllBooks()
+		b, err := json.MarshalIndent(allBooks, "", "    ")
+		if err != nil {
+			panic(err)
+		}
+		w.WriteHeader(http.StatusOK)
+		if _, err := w.Write(b); err != nil {
+			fmt.Println("failed to write http response")
+			return
+		}
+	}
+
 	book, err := h.library.GetBook(title)
 	if err != nil {
 		errDTO := NewErrorDTO(err.Error())
