@@ -1,0 +1,44 @@
+package library
+
+import (
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+type BookDTO struct {
+	Title  string
+	Author string
+	Pages  int
+}
+
+type ErrorDTO struct {
+	message string
+	time    time.Time
+}
+
+func NewErrorDTO(message string) ErrorDTO {
+	return ErrorDTO{
+		message: message,
+		time:    time.Now(),
+	}
+}
+
+func (e ErrorDTO) ToString() string {
+
+	b, _ := json.MarshalIndent(e, "", "    ")
+	return string(b)
+}
+
+func (b BookDTO) ValidateForCreate() error {
+	if b.Title == "" {
+		return errors.New("title is empty")
+	}
+	if b.Author == "" {
+		return errors.New("author is empty")
+	}
+	if b.Pages == 0 {
+		return errors.New("pages cannot be 0")
+	}
+	return nil
+}
