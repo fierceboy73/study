@@ -62,11 +62,33 @@ func (l *library) GetBook(title string) (book, error) {
 }
 
 func (l *library) GetAllBooks() map[string]book {
-	l.mtx.Lock()
-	defer l.mtx.Unlock()
+	l.mtx.RLock()
+	defer l.mtx.RUnlock()
 
 	return l.books
+}
+func (l *library) GetAllBooksByAuthor(a string) []book {
+	l.mtx.RLock()
+	defer l.mtx.RUnlock()
+	tmp := []book{}
+	for k, _ := range l.books {
+		if a == l.books[k].Author {
+			tmp = append(tmp, l.books[k])
+		}
+	}
+	return tmp
+}
 
+func (l *library) GetAllFilteredBooks(t bool) []book {
+	l.mtx.RLock()
+	defer l.mtx.RUnlock()
+	var tmp []book
+	for k, _ := range l.books {
+		if l.books[k].IsRead == t {
+			tmp = append(tmp, l.books[k])
+		}
+	}
+	return tmp
 }
 
 func (l *library) MarkRead(title string) error {
@@ -92,7 +114,7 @@ func (l *library) DeleteBook(title string) error {
 	defer l.mtx.Unlock()
 	_, ok := l.books[title]
 	if !ok {
-		return errors.New("task not found")
+		return errors.New("book not found")
 	}
 
 	delete(l.books, title)

@@ -91,7 +91,13 @@ func (h *HTTPHandlers) MarkRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	book := h.library.books[title]
+	book, err := h.library.GetBook(title)
+	if err != nil {
+		errDTO := NewErrorDTO(err.Error())
+		http.Error(w, errDTO.ToString(), http.StatusNotFound)
+		return
+
+	}
 	b, err := json.MarshalIndent(book, "", "    ")
 	if err != nil {
 		panic(err)
@@ -149,6 +155,74 @@ func (h *HTTPHandlers) GetBook(w http.ResponseWriter, r *http.Request) {
 	if _, err := w.Write(b); err != nil {
 		fmt.Println("failed to write http response")
 		return
+	}
+
+}
+
+/*
+pattern: /book/?query
+method: GET
+info: getting all books with query filter
+
+succeed:
+200 STATUS CODE
+response body: JSON represents found book
+
+failed:
+STATUS CODE 400, 500, 404
+response body: error JSON + time
+*/
+func (h *HTTPHandlers) GetAllBooks(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	readQuery := query.Get("read")
+	authorQuery := query.Get("author")
+	if readQuery == "true" {
+		readBooks := h.library.GetAllFilteredBooks(true)
+		if readBooks == nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		b, err := json.MarshalIndent(readBooks, "", "    ")
+		if err != nil {
+			panic(err)
+		}
+		w.WriteHeader(http.StatusOK)
+		if _, err := w.Write(b); err != nil {
+			fmt.Println("failed to write http response")
+			return
+		}
+	} else {
+		readBooks := h.library.GetAllFilteredBooks(false)
+		if readBooks == nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		b, err := json.MarshalIndent(readBooks, "", "    ")
+		if err != nil {
+			panic(err)
+		}
+		w.WriteHeader(http.StatusOK)
+		if _, err := w.Write(b); err != nil {
+			fmt.Println("failed to write http response")
+			return
+		}
+	}
+
+	if authorQuery != "" {
+		filteredBooks := h.library.GetAllBooksByAuthor(authorQuery)
+		if filteredBooks == nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		b, err := json.MarshalIndent(filteredBooks, "", "    ")
+		if err != nil {
+			panic(err)
+		}
+		w.WriteHeader(http.StatusOK)
+		if _, err := w.Write(b); err != nil {
+			fmt.Println("failed to write http response")
+			return
+		}
 	}
 
 }
