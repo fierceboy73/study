@@ -2,6 +2,7 @@ package library
 
 import (
 	"errors"
+	"maps"
 	"sync"
 	"time"
 )
@@ -64,14 +65,17 @@ func (l *library) GetBook(title string) (book, error) {
 func (l *library) GetAllBooks() map[string]book {
 	l.mtx.RLock()
 	defer l.mtx.RUnlock()
+	tmp := make(map[string]book)
 
-	return l.books
+	maps.Copy(tmp, l.books)
+
+	return tmp
 }
 func (l *library) GetAllBooksByAuthor(a string) []book {
 	l.mtx.RLock()
 	defer l.mtx.RUnlock()
 	tmp := []book{}
-	for k, _ := range l.books {
+	for k := range l.books {
 		if a == l.books[k].Author {
 			tmp = append(tmp, l.books[k])
 		}
@@ -83,7 +87,7 @@ func (l *library) GetAllFilteredBooks(t bool) []book {
 	l.mtx.RLock()
 	defer l.mtx.RUnlock()
 	var tmp []book
-	for k, _ := range l.books {
+	for k := range l.books {
 		if l.books[k].IsRead == t {
 			tmp = append(tmp, l.books[k])
 		}

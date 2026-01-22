@@ -20,14 +20,17 @@ func NewHTTPServer(HTTPHandlers *HTTPHandlers) *HTTPServer {
 func (s *HTTPServer) StartServer() error {
 	router := mux.NewRouter()
 
-	router.Path("/book").Methods("GET").HandlerFunc(s.httpHandlers.GetAllBooks)
-	router.Path("/book").Methods("POST").HandlerFunc(s.httpHandlers.AddBook)
-	router.Path("/book").Methods("GET").HandlerFunc(s.httpHandlers.GetBook)
-	router.Path("/book/{title}").Methods("PATCH").HandlerFunc(s.httpHandlers.MarkRead)
-	router.Path("/book/{title}").Methods("GET").HandlerFunc(s.httpHandlers.GetBook)
-	router.Path("/book/{title}").Methods("DELETE").HandlerFunc(s.httpHandlers.DeleteBook)
+	// 1. Групповые операции (Список книг с фильтрами или без)
+	// URL: /book ИЛИ /book?read=true ИЛИ /book?author=King
+	router.HandleFunc("/book", s.httpHandlers.GetAllBooks).Methods("GET")
+	router.HandleFunc("/book", s.httpHandlers.AddBook).Methods("POST")
+
+	// 2. Операции с конкретной книгой
+	// URL: /book/The%20Hobbit
+	router.HandleFunc("/book/{title}", s.httpHandlers.GetBook).Methods("GET")
+	router.HandleFunc("/book/{title}", s.httpHandlers.MarkRead).Methods("PATCH")
+	router.HandleFunc("/book/{title}", s.httpHandlers.DeleteBook).Methods("DELETE")
 
 	fmt.Println("Сервер запущен успешно на порту :9091")
 	return http.ListenAndServe(":9091", router)
-
 }

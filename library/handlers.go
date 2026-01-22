@@ -174,57 +174,46 @@ response body: error JSON + time
 */
 func (h *HTTPHandlers) GetAllBooks(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	readQuery := query.Get("read")
-	authorQuery := query.Get("author")
-	if readQuery == "true" {
-		readBooks := h.library.GetAllFilteredBooks(true)
-		if readBooks == nil {
-			w.WriteHeader(http.StatusNotFound)
-			return
+
+	// 1. Получаем все книги из библиотеки
+	allBooksMap := h.library.GetAllBooks()
+	var result []book
+
+	// Перегоняем map в slice для удобной фильтрации
+	for _, b := range allBooksMap {
+		// Проверяем фильтр "read"
+		if readStr := query.Get("read"); readStr != "" {
+			isRead := readStr == "true"
+			if b.IsRead != isRead {
+				continue // Пропускаем книгу, если не совпадает
+			}
 		}
-		b, err := json.MarshalIndent(readBooks, "", "    ")
-		if err != nil {
-			panic(err)
+
+		// Проверяем фильтр "author"
+		if author := query.Get("author"); author != "" {
+			if b.Author != author {
+				continue // Пропускаем книгу, если автор не тот
+			}
 		}
-		w.WriteHeader(http.StatusOK)
-		if _, err := w.Write(b); err != nil {
-			fmt.Println("failed to write http response")
-			return
-		}
-	} else {
-		readBooks := h.library.GetAllFilteredBooks(false)
-		if readBooks == nil {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		b, err := json.MarshalIndent(readBooks, "", "    ")
-		if err != nil {
-			panic(err)
-		}
-		w.WriteHeader(http.StatusOK)
-		if _, err := w.Write(b); err != nil {
-			fmt.Println("failed to write http response")
-			return
-		}
+
+		// Если книга прошла все проверки (или фильтров нет) — добавляем в результат
+		result = append(result, b)
 	}
 
-	if authorQuery != "" {
-		filteredBooks := h.library.GetAllBooksByAuthor(authorQuery)
-		if filteredBooks == nil {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		b, err := json.MarshalIndent(filteredBooks, "", "    ")
-		if err != nil {
-			panic(err)
-		}
-		w.WriteHeader(http.StatusOK)
-		if _, err := w.Write(b); err != nil {
-			fmt.Println("failed to write http response")
-			return
-		}
+	// 2. Если ничего не нашли
+	if len(result) == 0 {
+		w.WriteHeader(http.StatusNotFound)
+		return
 	}
 
+	// 3. Отправляем ответ (один раз в конце)
+	w.Header().Set("Content-Type", "application/json")
+	b, err := json.MarshalIndent(result, "", "    ")
+	if err != nil {
+		http.Error(w, "Internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Write(b)
 }
 
 /*

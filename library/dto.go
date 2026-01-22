@@ -13,14 +13,14 @@ type BookDTO struct {
 }
 
 type ErrorDTO struct {
-	message string
-	time    time.Time
+	Message string
+	Time    time.Time
 }
 
 func NewErrorDTO(message string) ErrorDTO {
 	return ErrorDTO{
-		message: message,
-		time:    time.Now(),
+		Message: message,
+		Time:    time.Now(),
 	}
 }
 
