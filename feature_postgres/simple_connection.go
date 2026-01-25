@@ -2,12 +2,11 @@ package simple_connection
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/jackc/pgx/v5"
 )
 
-func CheckConnection() {
+func CheckConnection() error {
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, "postgres://postgres:1234@localhost:5432/postgres")
 	if err != nil {
@@ -18,6 +17,6 @@ func CheckConnection() {
 		panic(err)
 	}
 
-	fmt.Println("Подключение к базе данных произошло успешно!")
+	return err
 
 }
