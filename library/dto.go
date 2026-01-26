@@ -7,20 +7,20 @@ import (
 )
 
 type BookDTO struct {
-	Title  string
-	Author string
-	Pages  int
+	Title  string `json:"title"`
+	Author string `json:"author"`
+	Pages  int    `json:"pages"`
 }
 
 type ErrorDTO struct {
-	message string
-	time    time.Time
+	Message string
+	Time    time.Time
 }
 
 func NewErrorDTO(message string) ErrorDTO {
 	return ErrorDTO{
-		message: message,
-		time:    time.Now(),
+		Message: message,
+		Time:    time.Now(),
 	}
 }
 

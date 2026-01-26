@@ -2,179 +2,207 @@ package library
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/gorilla/mux"
 )
 
 type HTTPHandlers struct {
-	library *library
+	library *Library
 }
 
-func NewHTTPHandlers(library *library) *HTTPHandlers {
+func NewHTTPHandlers(library *Library) *HTTPHandlers {
 	return &HTTPHandlers{
 		library: library,
 	}
 }
 
-/*
-pattern: /book
-method: POST
-info: JSON in http request body
-
-succeed:
--201 STATUS CREATED
-response body: JSON represents created book
-
-
-
-failed:
-status code: 400, 500, 409...
-response body: error in JSON + time
-
-*/
-
+// POST /books (и legacy POST /book)
 func (h *HTTPHandlers) AddBook(w http.ResponseWriter, r *http.Request) {
 	var bookDTO BookDTO
 	if err := json.NewDecoder(r.Body).Decode(&bookDTO); err != nil {
-		errDTO := NewErrorDTO(err.Error())
-		http.Error(w, errDTO.ToString(), http.StatusBadRequest)
+		h.sendError(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
 	if err := bookDTO.ValidateForCreate(); err != nil {
-		errDTO := NewErrorDTO(err.Error())
-		http.Error(w, errDTO.ToString(), http.StatusBadRequest)
+		h.sendError(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
+	// Создаем объект книги (бизнес-логика)
 	book := NewBook(bookDTO.Title, bookDTO.Author, bookDTO.Pages)
-	if err := h.library.AddBook(*book); err != nil {
-		errDTO := NewErrorDTO(err.Error())
-		http.Error(w, errDTO.ToString(), http.StatusInternalServerError)
+
+	// Передаем r.Context() для поддержки отмены запроса
+	created, err := h.library.AddBook(r.Context(), *book)
+	if err != nil {
+		h.sendError(w, "Failed to save book: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	b, err := json.MarshalIndent(book, "", "    ")
-	if err != nil {
-		panic(err)
-	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-
-	if _, err := w.Write(b); err != nil {
-		fmt.Println("failed to write http response")
-		return
-	}
-
+	_ = json.NewEncoder(w).Encode(created)
 }
 
-/*
-pattern: /book/{title}
-method:PATCH
-info: pattern + JSON in request body (what to change)
-
-succeed:
-200 OK
-response body: JSON with edited book
-
-failed:
-status code: 400, 409,404, 500...
-respose body: error in JSON + time
-*/
-func (h *HTTPHandlers) MarkRead(w http.ResponseWriter, r *http.Request) {
-	title, _ := mux.Vars(r)["title"]
-
-	if err := h.library.MarkRead(title); err != nil {
-		errDTO := NewErrorDTO(err.Error())
-		http.Error(w, errDTO.ToString(), http.StatusInternalServerError)
-		return
-	}
-
-	book := h.library.books[title]
-	b, err := json.MarshalIndent(book, "", "    ")
+// GET /books/{id}
+func (h *HTTPHandlers) GetBookByID(w http.ResponseWriter, r *http.Request) {
+	idStr := mux.Vars(r)["id"]
+	id, err := strconv.Atoi(idStr)
 	if err != nil {
-		panic(err)
-	}
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(b); err != nil {
-		fmt.Println("failed to write http response")
+		h.sendError(w, "ID must be an integer", http.StatusBadRequest)
 		return
 	}
 
-}
-
-/*
-pattern: /book/{title}
-method: GET
-info: getting book in query params
-
-succeed:
-200 STATUS CODE
-response body: JSON represents found book
-
-failed:
-STATUS CODE 400, 500, 404
-response body: error JSON + time
-*/
-func (h *HTTPHandlers) GetBook(w http.ResponseWriter, r *http.Request) {
-	title, _ := mux.Vars(r)["title"]
-
-	if title == "" {
-		allBooks := h.library.GetAllBooks()
-		b, err := json.MarshalIndent(allBooks, "", "    ")
-		if err != nil {
-			panic(err)
-		}
-		w.WriteHeader(http.StatusOK)
-		if _, err := w.Write(b); err != nil {
-			fmt.Println("failed to write http response")
+	book, err := h.library.GetBookByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, ErrBookNotFound) {
+			h.sendError(w, "Book not found", http.StatusNotFound)
 			return
 		}
-	}
-
-	book, err := h.library.GetBook(title)
-	if err != nil {
-		errDTO := NewErrorDTO(err.Error())
-		http.Error(w, errDTO.ToString(), http.StatusInternalServerError)
+		h.sendError(w, "Internal error", http.StatusInternalServerError)
 		return
 	}
 
-	b, err := json.MarshalIndent(book, "", "    ")
-	if err != nil {
-		panic(err)
-	}
-
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(b); err != nil {
-		fmt.Println("failed to write http response")
-		return
-	}
-
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(book)
 }
 
-/*
-pattern: /book/{title}
-method: DELETE
-info: pattern
+// GET /book/{title} (legacy)
+func (h *HTTPHandlers) GetBookByTitle(w http.ResponseWriter, r *http.Request) {
+	title := mux.Vars(r)["title"]
 
-succeed:
-204 (?)
-response body: -
-
-failed:
-status code: 404, 500, 400
-response body: error in JSON + time
-*/
-func (h *HTTPHandlers) DeleteBook(w http.ResponseWriter, r *http.Request) {
-	title, _ := mux.Vars(r)["title"]
-
-	if err := h.library.DeleteBook(title); err != nil {
-		errDTO := NewErrorDTO(err.Error())
-		http.Error(w, errDTO.ToString(), http.StatusInternalServerError)
+	book, err := h.library.GetBookByTitle(r.Context(), title)
+	if err != nil {
+		if errors.Is(err, ErrBookNotFound) {
+			h.sendError(w, "Book not found", http.StatusNotFound)
+			return
+		}
+		h.sendError(w, "Internal error", http.StatusInternalServerError)
 		return
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(book)
+}
 
+// PATCH /books/{id}/read
+func (h *HTTPHandlers) MarkReadByID(w http.ResponseWriter, r *http.Request) {
+	idStr := mux.Vars(r)["id"]
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		h.sendError(w, "ID must be an integer", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.library.MarkReadByID(r.Context(), id); err != nil {
+		if errors.Is(err, ErrBookNotFound) {
+			h.sendError(w, "Book not found", http.StatusNotFound)
+			return
+		}
+		h.sendError(w, "Internal error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	book, err := h.library.GetBookByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, ErrBookNotFound) {
+			h.sendError(w, "Book not found", http.StatusNotFound)
+			return
+		}
+		h.sendError(w, "Internal error", http.StatusInternalServerError)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(book)
+}
+
+// PATCH /book/{title} (legacy)
+func (h *HTTPHandlers) MarkReadByTitle(w http.ResponseWriter, r *http.Request) {
+	title := mux.Vars(r)["title"]
+
+	if err := h.library.MarkReadByTitle(r.Context(), title); err != nil {
+		if errors.Is(err, ErrBookNotFound) {
+			h.sendError(w, "Book not found", http.StatusNotFound)
+			return
+		}
+		h.sendError(w, "Internal error", http.StatusInternalServerError)
+		return
+	}
+
+	book, err := h.library.GetBookByTitle(r.Context(), title)
+	if err != nil {
+		if errors.Is(err, ErrBookNotFound) {
+			h.sendError(w, "Book not found", http.StatusNotFound)
+			return
+		}
+		h.sendError(w, "Internal error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(book)
+}
+
+// GET /books?author=...&read=true (и legacy GET /book)
+func (h *HTTPHandlers) GetAllBooks(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	author := query.Get("author")
+
+	var isReadPtr *bool
+	if readStr := query.Get("read"); readStr != "" {
+		val, err := strconv.ParseBool(readStr)
+		if err != nil {
+			h.sendError(w, "read must be a boolean", http.StatusBadRequest)
+			return
+		}
+		isReadPtr = &val
+	}
+
+	// Вся фильтрация теперь происходит в SQL
+	result, err := h.library.GetAllBooks(r.Context(), author, isReadPtr)
+	if err != nil {
+		h.sendError(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(result)
+}
+
+// DELETE /books/{id} (и legacy DELETE /book/{id})
+func (h *HTTPHandlers) DeleteBook(w http.ResponseWriter, r *http.Request) {
+	// 1. Извлекаем параметры
+	vars := mux.Vars(r)
+
+	// 2. Конвертируем строку в число
+	intID, err := strconv.Atoi(vars["id"])
+	if err != nil {
+		// Обязательно возвращаем ответ клиенту, иначе функция пойдет дальше!
+		h.sendError(w, "ID must be an integer", http.StatusBadRequest)
+		return
+	}
+
+	// 3. Вызываем метод библиотеки
+	if err := h.library.DeleteBook(r.Context(), intID); err != nil {
+		if errors.Is(err, ErrBookNotFound) {
+			h.sendError(w, "Book not found", http.StatusNotFound)
+			return
+		}
+		h.sendError(w, "Internal error", http.StatusInternalServerError)
+		return
+	}
+
+	// 4. Успешный ответ (204 No Content)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Вспомогательный метод для отправки ошибок (уменьшает дублирование кода)
+func (h *HTTPHandlers) sendError(w http.ResponseWriter, message string, code int) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	errDTO := NewErrorDTO(message)
+	_ = json.NewEncoder(w).Encode(errDTO)
 }
