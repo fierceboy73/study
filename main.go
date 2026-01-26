@@ -15,9 +15,6 @@ import (
 func main() {
 	// 1. Настройка подключения к БД
 	connStr := os.Getenv("DATABASE_URL")
-	if connStr == "" {
-		connStr = "postgres://postgres:1234@localhost:5432/postgres?sslmode=disable"
-	}
 
 	// Создаем контекст с таймаутом для инициализации подключения
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
