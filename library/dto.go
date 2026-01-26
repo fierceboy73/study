@@ -7,9 +7,9 @@ import (
 )
 
 type BookDTO struct {
-	Title  string
-	Author string
-	Pages  int
+	Title  string `json:"title"`
+	Author string `json:"author"`
+	Pages  int    `json:"pages"`
 }
 
 type ErrorDTO struct {

@@ -1,127 +1,188 @@
 package library
 
 import (
+	"context"
 	"errors"
-	"maps"
-	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type book struct {
-	Title   string
-	Author  string
-	Pages   int
-	IsRead  bool
-	AddTime time.Time
-	ReadAt  *time.Time
+var ErrBookNotFound = errors.New("book not found")
+
+type Book struct {
+	ID        int        `json:"id"`
+	Title     string     `json:"title"`
+	Author    string     `json:"author"`
+	Pages     int        `json:"pages"`
+	IsRead    bool       `json:"is_read"`
+	CreatedAt time.Time  `json:"created_at"`
+	ReadAt    *time.Time `json:"read_at"`
 }
 
-func NewBook(title string, author string, pages int) *book {
-	return &book{
-		Title:   title,
-		Author:  author,
-		Pages:   pages,
-		IsRead:  false,
-		AddTime: time.Now(),
-		ReadAt:  nil,
+func NewBook(title string, author string, pages int) *Book {
+
+	return &Book{
+		Title:     title,
+		Author:    author,
+		Pages:     pages,
+		IsRead:    false,
+		CreatedAt: time.Time{},
+		ReadAt:    nil,
+	}
+
+}
+
+type Library struct {
+	pool *pgxpool.Pool
+}
+
+func NewLibrary(pool *pgxpool.Pool) *Library {
+	return &Library{
+		pool: pool,
 	}
 }
 
-type library struct {
-	mtx   sync.RWMutex
-	books map[string]book
-}
+func (l *Library) AddBook(ctx context.Context, b Book) (Book, error) {
+	query := `
+		INSERT INTO books (title, author, pages, is_read)
+		VALUES ($1, $2, $3, false)
+		RETURNING id, title, author, pages, is_read, created_at, read_at;
+	`
 
-func NewLibrary() *library {
-	return &library{
-		books: make(map[string]book),
+	var created Book
+	err := l.pool.QueryRow(ctx, query, b.Title, b.Author, b.Pages).Scan(
+		&created.ID,
+		&created.Title,
+		&created.Author,
+		&created.Pages,
+		&created.IsRead,
+		&created.CreatedAt,
+		&created.ReadAt,
+	)
+	if err != nil {
+		return Book{}, err
 	}
+	return created, nil
 }
 
-func (l *library) AddBook(b book) error {
-	l.mtx.Lock()
-	defer l.mtx.Unlock()
+func (l *Library) GetBookByID(ctx context.Context, id int) (Book, error) {
+	query := `SELECT id, title, author, pages, is_read, created_at, read_at FROM books WHERE id = $1`
 
-	if _, ok := l.books[b.Title]; ok {
-		return errors.New("book already exists")
-	}
+	var b Book
+	err := l.pool.QueryRow(ctx, query, id).Scan(
+		&b.ID, &b.Title, &b.Author, &b.Pages, &b.IsRead, &b.CreatedAt, &b.ReadAt,
+	)
 
-	l.books[b.Title] = b
-	return nil
-
-}
-
-func (l *library) GetBook(title string) (book, error) {
-	l.mtx.RLock()
-	defer l.mtx.RUnlock()
-	foundBook, ok := l.books[title]
-	if !ok {
-		return book{}, errors.New("book not found")
-	}
-	return foundBook, nil
-
-}
-
-func (l *library) GetAllBooks() map[string]book {
-	l.mtx.RLock()
-	defer l.mtx.RUnlock()
-	tmp := make(map[string]book)
-
-	maps.Copy(tmp, l.books)
-
-	return tmp
-}
-func (l *library) GetAllBooksByAuthor(a string) []book {
-	l.mtx.RLock()
-	defer l.mtx.RUnlock()
-	tmp := []book{}
-	for k := range l.books {
-		if a == l.books[k].Author {
-			tmp = append(tmp, l.books[k])
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Book{}, ErrBookNotFound
 		}
+		return Book{}, err
 	}
-	return tmp
+	return b, nil
 }
 
-func (l *library) GetAllFilteredBooks(t bool) []book {
-	l.mtx.RLock()
-	defer l.mtx.RUnlock()
-	var tmp []book
-	for k := range l.books {
-		if l.books[k].IsRead == t {
-			tmp = append(tmp, l.books[k])
+func (l *Library) GetBookByTitle(ctx context.Context, title string) (Book, error) {
+	query := `SELECT id, title, author, pages, is_read, created_at, read_at FROM books WHERE title = $1`
+
+	var b Book
+	err := l.pool.QueryRow(ctx, query, title).Scan(
+		&b.ID, &b.Title, &b.Author, &b.Pages, &b.IsRead, &b.CreatedAt, &b.ReadAt,
+	)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Book{}, ErrBookNotFound
 		}
+		return Book{}, err
 	}
-	return tmp
+	return b, nil
 }
 
-func (l *library) MarkRead(title string) error {
-	l.mtx.Lock()
-	defer l.mtx.Unlock()
+func (l *Library) MarkReadByID(ctx context.Context, id int) error {
+	query := `UPDATE books SET is_read = true, read_at = $1 WHERE id = $2`
 
-	book, ok := l.books[title]
-	if !ok {
-		return errors.New("book not found")
+	res, err := l.pool.Exec(ctx, query, time.Now(), id)
+	if err != nil {
+		return err
 	}
 
-	book.IsRead = true
-	now := time.Now()
-	book.ReadAt = &now
-
-	l.books[title] = book
-
+	// Проверяем, была ли вообще такая книга
+	if res.RowsAffected() == 0 {
+		return ErrBookNotFound
+	}
 	return nil
 }
 
-func (l *library) DeleteBook(title string) error {
-	l.mtx.Lock()
-	defer l.mtx.Unlock()
-	_, ok := l.books[title]
-	if !ok {
-		return errors.New("book not found")
+func (l *Library) MarkReadByTitle(ctx context.Context, title string) error {
+	query := `UPDATE books SET is_read = true, read_at = $1 WHERE title = $2`
+
+	res, err := l.pool.Exec(ctx, query, time.Now(), title)
+	if err != nil {
+		return err
 	}
 
-	delete(l.books, title)
-
+	if res.RowsAffected() == 0 {
+		return ErrBookNotFound
+	}
 	return nil
+}
+
+func (l *Library) DeleteBook(ctx context.Context, id int) error {
+	query := `DELETE FROM books WHERE id = $1`
+
+	res, err := l.pool.Exec(ctx, query, id)
+	if err != nil {
+		return err
+	}
+
+	if res.RowsAffected() == 0 {
+		return ErrBookNotFound
+	}
+	return nil
+}
+
+func (l *Library) GetAllBooks(ctx context.Context, author string, isRead *bool) ([]Book, error) {
+	base := `SELECT id, title, author, pages, is_read, created_at, read_at FROM books`
+
+	var (
+		rows pgx.Rows
+		err  error
+	)
+
+	switch {
+	case author != "" && isRead != nil:
+		rows, err = l.pool.Query(ctx, base+` WHERE author = $1 AND is_read = $2 ORDER BY id`, author, *isRead)
+	case author != "":
+		rows, err = l.pool.Query(ctx, base+` WHERE author = $1 ORDER BY id`, author)
+	case isRead != nil:
+		rows, err = l.pool.Query(ctx, base+` WHERE is_read = $1 ORDER BY id`, *isRead)
+	default:
+		rows, err = l.pool.Query(ctx, base+` ORDER BY id`)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close() // Обязательно закрываем rows!
+
+	var result []Book
+
+	// Итерируемся по результатам
+	for rows.Next() {
+		var b Book
+		err := rows.Scan(&b.ID, &b.Title, &b.Author, &b.Pages, &b.IsRead, &b.CreatedAt, &b.ReadAt)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, b)
+	}
+
+	// Проверяем, не возникло ли ошибок во время итерации
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return result, nil
 }

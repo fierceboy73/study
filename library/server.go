@@ -20,16 +20,19 @@ func NewHTTPServer(HTTPHandlers *HTTPHandlers) *HTTPServer {
 func (s *HTTPServer) StartServer() error {
 	router := mux.NewRouter()
 
-	// 1. Групповые операции (Список книг с фильтрами или без)
-	// URL: /book ИЛИ /book?read=true ИЛИ /book?author=King
+	// REST API (новое): /books
+	router.HandleFunc("/books", s.httpHandlers.GetAllBooks).Methods("GET")
+	router.HandleFunc("/books", s.httpHandlers.AddBook).Methods("POST")
+	router.HandleFunc("/books/{id:[0-9]+}", s.httpHandlers.GetBookByID).Methods("GET")
+	router.HandleFunc("/books/{id:[0-9]+}/read", s.httpHandlers.MarkReadByID).Methods("PATCH")
+	router.HandleFunc("/books/{id:[0-9]+}", s.httpHandlers.DeleteBook).Methods("DELETE")
+
+	// Legacy API (старое): /book
 	router.HandleFunc("/book", s.httpHandlers.GetAllBooks).Methods("GET")
 	router.HandleFunc("/book", s.httpHandlers.AddBook).Methods("POST")
-
-	// 2. Операции с конкретной книгой
-	// URL: /book/The%20Hobbit
-	router.HandleFunc("/book/{title}", s.httpHandlers.GetBook).Methods("GET")
-	router.HandleFunc("/book/{title}", s.httpHandlers.MarkRead).Methods("PATCH")
-	router.HandleFunc("/book/{title}", s.httpHandlers.DeleteBook).Methods("DELETE")
+	router.HandleFunc("/book/{id:[0-9]+}", s.httpHandlers.DeleteBook).Methods("DELETE")
+	router.HandleFunc("/book/{title}", s.httpHandlers.GetBookByTitle).Methods("GET")
+	router.HandleFunc("/book/{title}", s.httpHandlers.MarkReadByTitle).Methods("PATCH")
 
 	fmt.Println("Сервер запущен успешно на порту :9091")
 	return http.ListenAndServe(":9091", router)
